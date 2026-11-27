@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowRight, Car, HeartHandshake, MapPinned, Users } from "lucide-react";
 import { cars } from "@/data/cars";
-import { unsplash } from "@/lib/images";
+import { carPhoto } from "@/lib/images";
 import Button from "@/components/Button";
 import CarImage from "@/components/CarImage";
 import PageHero from "@/components/PageHero";
@@ -68,7 +68,7 @@ export default function AboutPage() {
       <section className="mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 sm:px-6 lg:grid-cols-2 lg:px-8">
         <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem] shadow-xl ring-8 ring-white">
           <CarImage
-            src={unsplash("1533473359331-0135ef1b58bf", 1400)}
+            src={carPhoto("1533473359331-0135ef1b58bf")}
             alt="A white SUV on a desert road"
             sizes="(max-width: 1024px) 100vw, 50vw"
           />
