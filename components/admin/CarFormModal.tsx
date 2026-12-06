@@ -1,15 +1,15 @@
 "use client";
 
 // Client Component: add/edit car form with controlled inputs, validation and a
-// picture upload (read in the browser with FileReader, then resized on a canvas).
+// picture upload (resized in the browser, then sent to POST /api/uploads).
+// Saving goes through a Server Action passed in as onSave, which validates again.
 
 import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { ImagePlus, Upload } from "lucide-react";
-import { CAR_TYPES, CITIES } from "@/data/cars";
+import { CAR_TYPES, CITIES } from "@/lib/constants";
 import type { Car, CarType, FuelType, GalleryImage, Transmission } from "@/lib/types";
-import { makeId } from "@/lib/pricing";
-import { checkImageFile, resizeImage } from "@/lib/imageUpload";
+import { checkImageFile, uploadImage } from "@/lib/imageUpload";
 import Modal from "../Modal";
 import FormField, { inputClass } from "../FormField";
 import Button from "../Button";
@@ -21,7 +21,10 @@ interface CarFormModalProps {
   /** The car being edited, or null when adding a new one. */
   car: Car | null;
   onClose: () => void;
-  onSave: (car: Car) => void;
+  /** Saves the car; resolves to an error message, or null when it worked. */
+  onSave: (car: Car) => Promise<string | null>;
+  /** Only admins can put a car on the home page. */
+  canFeature?: boolean;
 }
 
 interface CarFormValues {
@@ -68,10 +71,12 @@ function toValues(car: Car | null): CarFormValues {
   };
 }
 
-export default function CarFormModal({ open, car, onClose, onSave }: CarFormModalProps) {
+export default function CarFormModal({ open, car, onClose, onSave, canFeature = true }: CarFormModalProps) {
   const [values, setValues] = useState<CarFormValues>(() => toValues(car));
   const [errors, setErrors] = useState<CarFormErrors>({});
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
 
   function update<K extends keyof CarFormValues>(key: K, value: CarFormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
@@ -88,7 +93,7 @@ export default function CarFormModal({ open, car, onClose, onSave }: CarFormModa
     }
     setUploading(true);
     try {
-      update("image", await resizeImage(file));
+      update("image", await uploadImage(file));
     } catch (err) {
       setErrors((e) => ({ ...e, image: (err as Error).message }));
     } finally {
@@ -110,19 +115,21 @@ export default function CarFormModal({ open, car, onClose, onSave }: CarFormModa
     if (!Number.isInteger(discount) || discount < 0 || discount > 90) e.discount = "Discount must be 0–90%.";
     if (!Number.isInteger(seats) || seats < 2 || seats > 15) e.seats = "Seats must be 2–15.";
     if (!v.image) e.image = "Upload a picture or paste an image link.";
-    else if (!v.image.startsWith("data:image/") && !/^https:\/\/\S+$/.test(v.image)) e.image = "Image link must start with https://";
+    else if (!/^(\/images\/|\/api\/uploads\/|https:\/\/)\S+$/.test(v.image)) e.image = "Image link must start with https://";
     if (v.description.trim().length < 20) e.description = "Write at least 20 characters.";
     return e;
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found = validate(values);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    onSave({
-      id: car?.id ?? makeId("new-").toLowerCase(),
+    setSaving(true);
+    setFormError("");
+    const problem = await onSave({
+      id: car?.id ?? "",
       name: values.name.trim(),
       brand: values.brand.trim(),
       model: values.model.trim(),
@@ -146,6 +153,8 @@ export default function CarFormModal({ open, car, onClose, onSave }: CarFormModa
         .map((f) => f.trim())
         .filter(Boolean),
     });
+    setSaving(false);
+    if (problem) setFormError(problem);
   }
 
   const err = (key: keyof CarFormValues) => ({
@@ -177,7 +186,7 @@ export default function CarFormModal({ open, car, onClose, onSave }: CarFormModa
                 id="car-image"
                 type="url"
                 placeholder="…or paste an image link (https://)"
-                value={values.image.startsWith("data:") ? "" : values.image}
+                value={values.image.startsWith("/api/uploads/") ? "" : values.image}
                 onChange={(e) => update("image", e.target.value)}
                 className={inputClass}
                 aria-label="Image link"
@@ -245,10 +254,12 @@ export default function CarFormModal({ open, car, onClose, onSave }: CarFormModa
           <input type="checkbox" checked={values.available} onChange={(e) => update("available", e.target.checked)} className="h-5 w-5 accent-accent" />
           Available for rent
         </label>
-        <label className="flex items-center gap-3 rounded-xl border border-ink/15 px-4 py-3 text-sm font-semibold sm:col-span-2">
-          <input type="checkbox" checked={values.featured} onChange={(e) => update("featured", e.target.checked)} className="h-5 w-5 accent-accent" />
-          Featured on home page (slideshow + &quot;Popular right now&quot;)
-        </label>
+        {canFeature && (
+          <label className="flex items-center gap-3 rounded-xl border border-ink/15 px-4 py-3 text-sm font-semibold sm:col-span-2">
+            <input type="checkbox" checked={values.featured} onChange={(e) => update("featured", e.target.checked)} className="h-5 w-5 accent-accent" />
+            Featured on home page (slideshow + &quot;Popular right now&quot;)
+          </label>
+        )}
         <FormField id="car-description" label="Description" error={errors.description} hint="Shown on the car page. Press Enter for a new paragraph." className="sm:col-span-2">
           <textarea id="car-description" rows={5} className={`${inputClass} h-auto py-3`} value={values.description} onChange={(e) => update("description", e.target.value)} {...err("description")} />
         </FormField>
@@ -260,12 +271,17 @@ export default function CarFormModal({ open, car, onClose, onSave }: CarFormModa
           <GalleryEditor images={values.gallery} onChange={(gallery) => update("gallery", gallery)} />
         </div>
 
+        {formError && (
+          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 sm:col-span-2">
+            {formError}
+          </p>
+        )}
         <div className="flex justify-end gap-3 border-t border-ink/10 pt-4 sm:col-span-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={uploading}>
-            {car ? "Save changes" : "Add car"}
+          <Button type="submit" disabled={uploading || saving}>
+            {saving ? "Saving…" : car ? "Save changes" : "Add car"}
           </Button>
         </div>
       </form>

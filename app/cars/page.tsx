@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { CAR_TYPES } from "@/data/cars";
+import { CAR_TYPES } from "@/lib/constants";
 import type { CarType } from "@/lib/types";
 import { Sparkles, Swords } from "lucide-react";
 import Button from "@/components/Button";

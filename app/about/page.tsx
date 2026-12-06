@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ArrowRight, Car, HeartHandshake, MapPinned, Users } from "lucide-react";
-import { cars } from "@/data/cars";
+import { getSiteData } from "@/lib/data";
 import { carPhoto } from "@/lib/images";
 import Button from "@/components/Button";
 import CarImage from "@/components/CarImage";
@@ -49,7 +49,9 @@ const values = [
   { title: "People first", text: "Our team answers calls 24/7 and helps if anything goes wrong on the road." },
 ];
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  // Server Component: fleet numbers come straight from the database.
+  const { cars } = await getSiteData();
   const totalTrips = cars.reduce((sum, c) => sum + c.trips, 0);
 
   return (

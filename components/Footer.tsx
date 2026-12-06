@@ -24,8 +24,8 @@ const columns: FooterColumn[] = [
     links: [
       { href: "/about", label: "About us" },
       { href: "/contact", label: "Contact" },
-      { href: "/bookings", label: "My bookings" },
-      { href: "/admin", label: "Admin panel" },
+      { href: "/dashboard/bookings", label: "My bookings" },
+      { href: "/register", label: "List your car" },
     ],
   },
 ];

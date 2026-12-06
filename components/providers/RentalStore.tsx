@@ -1,189 +1,76 @@
 "use client";
 
-// Client Component: holds the app's shared state (cars, deals, bookings, saved cars, site settings)
-// in React state, so the admin page, booking form and navbar all see the same data.
-// There is no backend, so it is kept in this browser's localStorage between visits.
+// Client Component: shares the data the root layout read from the database (cars, deals,
+// road trips, site text, and the logged-in user's bookings and saved cars) with the
+// interactive components, so they don't each need props passed down.
+// Changes go through Server Actions; they revalidate the layout, which sends fresh data here.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useOptimistic, useTransition } from "react";
 import type { ReactNode } from "react";
-import { cars as initialCars } from "@/data/cars";
-import { deals as initialDeals } from "@/data/deals";
-import { defaultSettings } from "@/data/settings";
-import { routes as initialRoutes } from "@/data/routes";
-import type { Booking, BookingStatus, Car, Deal, SiteSettings, TripRoute } from "@/lib/types";
+import { usePathname, useRouter } from "next/navigation";
+import { toggleFavouriteAction } from "@/app/actions/cars";
+import type { Booking, Car, Deal, SessionUser, SiteSettings, TripRoute } from "@/lib/types";
 
-const STORAGE_KEY = "safar-rentals-v2";
-
-interface StoredState {
+export interface StoreData {
   cars: Car[];
   deals: Deal[];
+  routes: TripRoute[];
+  settings: SiteSettings;
+  /** The logged-in user's own bookings and saved car ids (empty when logged out). */
   bookings: Booking[];
   favourites: string[];
-  settings: SiteSettings;
-  routes: TripRoute[];
+  user: SessionUser | null;
 }
 
-interface RentalStoreValue extends StoredState {
-  ready: boolean;
-  /** True when the browser storage is full (too many large photos). */
-  storageFull: boolean;
-  saveSettings: (settings: SiteSettings) => void;
-  saveRoute: (route: TripRoute) => void;
-  deleteRoute: (id: string) => void;
+interface RentalStoreValue extends StoreData {
+  /** Kept for older components: data comes from the server, so it is always ready. */
+  ready: true;
   getCar: (id: string) => Car | undefined;
-  saveCar: (car: Car) => void;
-  deleteCar: (id: string) => void;
-  saveDeal: (deal: Deal) => void;
-  deleteDeal: (id: string) => void;
-  addBooking: (booking: Booking) => void;
-  setBookingStatus: (id: string, status: BookingStatus) => void;
   toggleFavourite: (carId: string) => void;
   isFavourite: (carId: string) => boolean;
-  resetDemoData: () => void;
 }
 
 const RentalStoreContext = createContext<RentalStoreValue | null>(null);
 
-const defaultState: StoredState = {
-  cars: initialCars,
-  deals: initialDeals,
-  bookings: [],
-  favourites: [],
-  settings: defaultSettings,
-  routes: initialRoutes,
-};
-
 interface RentalStoreProviderProps {
+  data: StoreData;
   children: ReactNode;
 }
 
-export function RentalStoreProvider({ children }: RentalStoreProviderProps) {
-  const [state, setState] = useState<StoredState>(defaultState);
-  const [ready, setReady] = useState(false);
-  const [storageFull, setStorageFull] = useState(false);
+export function RentalStoreProvider({ data, children }: RentalStoreProviderProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [, startTransition] = useTransition();
+  // The heart fills in at once; the server's answer then replaces this optimistic list.
+  const [favourites, flipFavourite] = useOptimistic(data.favourites, (list: string[], carId: string) =>
+    list.includes(carId) ? list.filter((id) => id !== carId) : [...list, carId],
+  );
 
-  // Load saved data once, after the first render (localStorage only exists in the browser).
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw) as Partial<StoredState>;
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from an external store on mount
-        setState({
-          ...defaultState,
-          ...saved,
-          settings: { ...defaultSettings, ...saved.settings },
-          cars: (saved.cars ?? initialCars).map((c) => ({ ...c, gallery: c.gallery ?? [], featured: c.featured ?? false })),
-        });
+  const toggleFavourite = useCallback(
+    (carId: string) => {
+      if (!data.user) {
+        router.push(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
+        return;
       }
-    } catch {
-      // Ignore broken saved data and keep the defaults.
-    }
-    setReady(true);
-  }, []);
-
-  // Save every change.
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reflects the result of writing to storage
-      setStorageFull(false);
-    } catch {
-      // Storage can be full (large uploaded photos); the app still works in memory.
-      setStorageFull(true);
-    }
-  }, [state, ready]);
-
-  const saveCar = useCallback((car: Car) => {
-    setState((s) => {
-      const exists = s.cars.some((c) => c.id === car.id);
-      return {
-        ...s,
-        cars: exists ? s.cars.map((c) => (c.id === car.id ? car : c)) : [car, ...s.cars],
-      };
-    });
-  }, []);
-
-  const deleteCar = useCallback((id: string) => {
-    setState((s) => ({
-      ...s,
-      cars: s.cars.filter((c) => c.id !== id),
-      favourites: s.favourites.filter((f) => f !== id),
-    }));
-  }, []);
-
-  const saveDeal = useCallback((deal: Deal) => {
-    setState((s) => {
-      const exists = s.deals.some((d) => d.id === deal.id);
-      return {
-        ...s,
-        deals: exists ? s.deals.map((d) => (d.id === deal.id ? deal : d)) : [deal, ...s.deals],
-      };
-    });
-  }, []);
-
-  const deleteDeal = useCallback((id: string) => {
-    setState((s) => ({ ...s, deals: s.deals.filter((d) => d.id !== id) }));
-  }, []);
-
-  const addBooking = useCallback((booking: Booking) => {
-    setState((s) => ({ ...s, bookings: [booking, ...s.bookings] }));
-  }, []);
-
-  const setBookingStatus = useCallback((id: string, status: BookingStatus) => {
-    setState((s) => ({
-      ...s,
-      bookings: s.bookings.map((b) => (b.id === id ? { ...b, status } : b)),
-    }));
-  }, []);
-
-  const toggleFavourite = useCallback((carId: string) => {
-    setState((s) => ({
-      ...s,
-      favourites: s.favourites.includes(carId)
-        ? s.favourites.filter((f) => f !== carId)
-        : [...s.favourites, carId],
-    }));
-  }, []);
-
-  const saveSettings = useCallback((settings: SiteSettings) => {
-    setState((s) => ({ ...s, settings }));
-  }, []);
-
-  const saveRoute = useCallback((route: TripRoute) => {
-    setState((s) => {
-      const exists = s.routes.some((r) => r.id === route.id);
-      return { ...s, routes: exists ? s.routes.map((r) => (r.id === route.id ? route : r)) : [...s.routes, route] };
-    });
-  }, []);
-
-  const deleteRoute = useCallback((id: string) => {
-    setState((s) => ({ ...s, routes: s.routes.filter((r) => r.id !== id) }));
-  }, []);
-
-  const resetDemoData = useCallback(() => setState(defaultState), []);
+      startTransition(async () => {
+        flipFavourite(carId);
+        const result = await toggleFavouriteAction(carId);
+        if (!result.ok) window.alert(result.error);
+      });
+    },
+    [data.user, router, pathname, flipFavourite],
+  );
 
   const value = useMemo<RentalStoreValue>(
     () => ({
-      ...state,
-      ready,
-      storageFull,
-      saveSettings,
-      saveRoute,
-      deleteRoute,
-      getCar: (id) => state.cars.find((c) => c.id === id),
-      saveCar,
-      deleteCar,
-      saveDeal,
-      deleteDeal,
-      addBooking,
-      setBookingStatus,
+      ...data,
+      favourites,
+      ready: true,
+      getCar: (id) => data.cars.find((c) => c.id === id),
+      isFavourite: (carId) => favourites.includes(carId),
       toggleFavourite,
-      isFavourite: (carId) => state.favourites.includes(carId),
-      resetDemoData,
     }),
-    [state, ready, storageFull, saveSettings, saveRoute, deleteRoute, saveCar, deleteCar, saveDeal, deleteDeal, addBooking, setBookingStatus, toggleFavourite, resetDemoData],
+    [data, favourites, toggleFavourite],
   );
 
   return <RentalStoreContext.Provider value={value}>{children}</RentalStoreContext.Provider>;

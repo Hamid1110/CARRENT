@@ -1,11 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
-  // The old Deals page is now part of Road Trips.
   async redirects() {
-    return [{ source: "/deals", destination: "/road-trips#passes", permanent: true }];
+    return [
+      // The old Deals page is now part of Road Trips.
+      { source: "/deals", destination: "/road-trips#passes", permanent: true },
+      // My bookings and Saved cars moved into the logged-in dashboard.
+      { source: "/bookings", destination: "/dashboard/bookings", permanent: false },
+      { source: "/saved", destination: "/dashboard/saved", permanent: false },
+    ];
   },
   images: {
     // Car photos come from Unsplash.

@@ -7,7 +7,6 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Map as MapIcon, Mountain, Pencil, Plus, Route, Trash2 } from "lucide-react";
 import type { Terrain, TripRoute } from "@/lib/types";
-import { makeId } from "@/lib/pricing";
 import Badge from "../Badge";
 import Button from "../Button";
 import EmptyState from "../EmptyState";
@@ -16,7 +15,8 @@ import Modal from "../Modal";
 
 interface RoutesPanelProps {
   routes: TripRoute[];
-  onSave: (route: TripRoute) => void;
+  /** Saves the route; resolves to an error message, or null when it worked. */
+  onSave: (route: TripRoute) => Promise<string | null>;
   onDelete: (route: TripRoute) => void;
 }
 
@@ -33,7 +33,7 @@ type RouteErrors = Partial<Record<keyof RouteValues, string>>;
 
 const TERRAINS: Terrain[] = ["Motorway", "Highway", "Mountain"];
 
-function RouteForm({ route, onCancel, onSave }: { route: TripRoute | null; onCancel: () => void; onSave: (r: TripRoute) => void }) {
+function RouteForm({ route, onCancel, onSave }: { route: TripRoute | null; onCancel: () => void; onSave: (r: TripRoute) => Promise<string | null> }) {
   const [values, setValues] = useState<RouteValues>({
     from: route?.from ?? "",
     to: route?.to ?? "",
@@ -43,13 +43,15 @@ function RouteForm({ route, onCancel, onSave }: { route: TripRoute | null; onCan
     highlight: route?.highlight ?? "",
   });
   const [errors, setErrors] = useState<RouteErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
 
   function update<K extends keyof RouteValues>(key: K, value: RouteValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const e: RouteErrors = {};
     const km = Number(values.distanceKm);
@@ -62,8 +64,10 @@ function RouteForm({ route, onCancel, onSave }: { route: TripRoute | null; onCan
     if (values.highlight.trim().length < 5) e.highlight = "Write a short highlight.";
     setErrors(e);
     if (Object.keys(e).length > 0) return;
-    onSave({
-      id: route?.id ?? makeId("route-").toLowerCase(),
+    setSaving(true);
+    setFormError("");
+    const problem = await onSave({
+      id: route?.id ?? "",
       from: values.from.trim(),
       to: values.to.trim(),
       distanceKm: Math.round(km),
@@ -71,6 +75,8 @@ function RouteForm({ route, onCancel, onSave }: { route: TripRoute | null; onCan
       terrain: values.terrain,
       highlight: values.highlight.trim(),
     });
+    setSaving(false);
+    if (problem) setFormError(problem);
   }
 
   const err = (key: keyof RouteValues) => ({ "aria-invalid": Boolean(errors[key]), "aria-describedby": errors[key] ? `rt-${key}-error` : undefined });
@@ -99,11 +105,16 @@ function RouteForm({ route, onCancel, onSave }: { route: TripRoute | null; onCan
       <FormField id="rt-highlight" label="Highlight" error={errors.highlight} className="sm:col-span-2">
         <input id="rt-highlight" className={inputClass} value={values.highlight} onChange={(e) => update("highlight", e.target.value)} placeholder="Pine forests and Mall Road." {...err("highlight")} />
       </FormField>
+      {formError && (
+        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 sm:col-span-2">
+          {formError}
+        </p>
+      )}
       <div className="flex justify-end gap-3 border-t border-ink/10 pt-4 sm:col-span-2">
         <Button variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit">{route ? "Save route" : "Add route"}</Button>
+        <Button type="submit" disabled={saving}>{saving ? "Saving…" : route ? "Save route" : "Add route"}</Button>
       </div>
     </form>
   );
@@ -157,9 +168,10 @@ export default function RoutesPanel({ routes, onSave, onDelete }: RoutesPanelPro
           <RouteForm
             route={editing.route}
             onCancel={() => setEditing(null)}
-            onSave={(route) => {
-              onSave(route);
-              setEditing(null);
+            onSave={async (route) => {
+              const problem = await onSave(route);
+              if (!problem) setEditing(null);
+              return problem;
             }}
           />
         </Modal>

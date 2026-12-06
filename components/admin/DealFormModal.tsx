@@ -4,9 +4,8 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { CAR_TYPES } from "@/data/cars";
+import { CAR_TYPES } from "@/lib/constants";
 import type { CarType, Deal } from "@/lib/types";
-import { makeId } from "@/lib/pricing";
 import Modal from "../Modal";
 import FormField, { inputClass } from "../FormField";
 import Button from "../Button";
@@ -16,7 +15,8 @@ interface DealFormModalProps {
   deal: Deal | null;
   existingCodes: string[];
   onClose: () => void;
-  onSave: (deal: Deal) => void;
+  /** Saves the deal; resolves to an error message, or null when it worked. */
+  onSave: (deal: Deal) => Promise<string | null>;
 }
 
 interface DealValues {
@@ -44,13 +44,15 @@ export default function DealFormModal({ open, deal, existingCodes, onClose, onSa
     active: deal?.active ?? true,
   });
   const [errors, setErrors] = useState<DealErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
 
   function update<K extends keyof DealValues>(key: K, value: DealValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const e: DealErrors = {};
     const pct = Number(values.discountPercent);
@@ -66,8 +68,10 @@ export default function DealFormModal({ open, deal, existingCodes, onClose, onSa
     setErrors(e);
     if (Object.keys(e).length > 0) return;
 
-    onSave({
-      id: deal?.id ?? makeId("deal-"),
+    setSaving(true);
+    setFormError("");
+    const problem = await onSave({
+      id: deal?.id ?? "",
       title: values.title.trim(),
       description: values.description.trim(),
       code,
@@ -77,6 +81,8 @@ export default function DealFormModal({ open, deal, existingCodes, onClose, onSa
       validUntil: values.validUntil,
       active: values.active,
     });
+    setSaving(false);
+    if (problem) setFormError(problem);
   }
 
   const err = (key: keyof DealValues) => ({
@@ -119,11 +125,16 @@ export default function DealFormModal({ open, deal, existingCodes, onClose, onSa
           <input type="checkbox" checked={values.active} onChange={(e) => update("active", e.target.checked)} className="h-5 w-5 accent-accent" />
           Show on website
         </label>
+        {formError && (
+          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 sm:col-span-2">
+            {formError}
+          </p>
+        )}
         <div className="flex justify-end gap-3 border-t border-ink/10 pt-4 sm:col-span-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit">{deal ? "Save deal" : "Create deal"}</Button>
+          <Button type="submit" disabled={saving}>{saving ? "Saving…" : deal ? "Save deal" : "Create deal"}</Button>
         </div>
       </form>
     </Modal>

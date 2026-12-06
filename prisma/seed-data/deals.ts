@@ -1,0 +1,61 @@
+// Seed data: promo codes. Only used by prisma/seed.ts.
+import type { Deal } from "../../lib/types";
+
+export const deals: Deal[] = [
+  {
+    id: "deal-weekend",
+    title: "Weekend Getaway",
+    description: "Take any car for the weekend and get 15% off the rental. Friday to Monday.",
+    code: "WEEKEND15",
+    discountPercent: 15,
+    appliesTo: "All",
+    minDays: 2,
+    validUntil: "2026-12-31",
+    active: true,
+  },
+  {
+    id: "deal-suv",
+    title: "Northern Areas SUV",
+    description: "Heading to Hunza or Naran? Get 20% off any SUV for trips of 5 days or more.",
+    code: "NORTH20",
+    discountPercent: 20,
+    appliesTo: "SUV",
+    minDays: 5,
+    validUntil: "2026-12-31",
+    active: true,
+  },
+  {
+    id: "deal-first",
+    title: "First Ride Discount",
+    description: "New to Safar? Get 10% off your first booking, with no minimum days.",
+    code: "FIRST10",
+    discountPercent: 10,
+    appliesTo: "All",
+    minDays: 1,
+    validUntil: "2027-03-31",
+    active: true,
+  },
+  {
+    id: "deal-wedding",
+    title: "Wedding Season Luxury",
+    description: "Make the baraat special. 25% off luxury cars for bookings of 3 days or more.",
+    code: "SHAADI25",
+    discountPercent: 25,
+    appliesTo: "Luxury",
+    minDays: 3,
+    validUntil: "2027-02-28",
+    active: true,
+  },
+  {
+    id: "deal-ev",
+    title: "Go Electric",
+    description: "Try an electric car and save 12% on every day, plus free charging.",
+    code: "GOGREEN",
+    discountPercent: 12,
+    appliesTo: "Electric",
+    minDays: 1,
+    validUntil: "2027-01-31",
+    active: true,
+  },
+];
+

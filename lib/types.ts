@@ -34,6 +34,7 @@ export interface GalleryImage {
 
 export interface Car {
   id: string;
+  ownerId?: string | null; // set when the car is listed by an OWNER account
   name: string;
   brand: string;
   model: string;
@@ -70,7 +71,9 @@ export interface Deal {
 export type BookingStatus = "Pending" | "Confirmed" | "Completed" | "Cancelled";
 
 export interface Booking {
-  id: string;
+  id: string; // database id, used in /dashboard/bookings/[id]
+  ref: string; // short reference shown to the customer, e.g. SF-8K2Q1Z
+  userId: string;
   carId: string;
   carName: string;
   carImage: string;
@@ -86,6 +89,25 @@ export interface Booking {
   promoCode: string;
   total: number;
   status: BookingStatus;
+  createdAt: string;
+}
+
+export type Role = "USER" | "OWNER" | "ADMIN";
+
+/** The logged-in user as the app sees it (never includes the password hash). */
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+export interface Review {
+  id: string;
+  rating: number;
+  text: string;
+  userName: string;
+  userId: string;
   createdAt: string;
 }
 

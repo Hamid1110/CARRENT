@@ -41,7 +41,7 @@ function finderOn(x: number, y: number): boolean {
 
 export default function DigitalKey({ booking }: DigitalKeyProps) {
   const [flipped, setFlipped] = useState(false);
-  const cells = codePattern(booking.id);
+  const cells = codePattern(booking.ref);
 
   return (
     <button
@@ -71,7 +71,7 @@ export default function DigitalKey({ booking }: DigitalKeyProps) {
               <span>
                 {booking.pickupDate} → {booking.returnDate}
               </span>
-              <span className="font-mono font-bold tracking-wider text-white">{booking.id}</span>
+              <span className="font-mono font-bold tracking-wider text-white">{booking.ref}</span>
             </span>
           </span>
         </span>
@@ -91,7 +91,7 @@ export default function DigitalKey({ booking }: DigitalKeyProps) {
           </span>
           <span>
             <span className="block text-xs font-bold tracking-[0.15em] text-brand-700 uppercase">Pickup code</span>
-            <span className="block font-mono text-lg font-extrabold">{booking.id}</span>
+            <span className="block font-mono text-lg font-extrabold">{booking.ref}</span>
             <span className="mt-1 block text-xs text-ink/55">Show this at the counter to collect your car.</span>
           </span>
         </span>

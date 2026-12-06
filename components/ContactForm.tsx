@@ -1,13 +1,15 @@
 "use client";
 
-// Client Component: controlled inputs with useState, validation on submit,
-// and a fake "send" that shows a thank-you message.
+// Client Component: controlled inputs with useState and validation on submit.
+// Sending calls the sendContactAction Server Action, which validates again and
+// saves the message in MongoDB (admins read it in Admin → Messages).
 
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { CheckCircle2, Send } from "lucide-react";
 import FormField, { inputClass } from "./FormField";
 import Button from "./Button";
+import { sendContactAction } from "@/app/actions/public";
 
 interface ContactValues {
   name: string;
@@ -35,25 +37,30 @@ export default function ContactForm() {
   const [errors, setErrors] = useState<ContactErrors>({});
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [flying, setFlying] = useState(false);
+  const [sendError, setSendError] = useState("");
 
   function update(key: keyof ContactValues, value: string) {
     setValues((v) => ({ ...v, [key]: value }));
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found = validate(values);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
-    // Let the paper plane fly off before showing the thank-you message.
+    // Save the message in the database (Server Action), while the paper plane flies off.
     const firstName = values.name.trim().split(" ")[0];
+    setSendError("");
     setFlying(true);
-    setTimeout(() => {
-      setFlying(false);
-      setSentTo(firstName);
-      setValues(empty);
-    }, 950);
+    const [result] = await Promise.all([sendContactAction(values), new Promise((r) => setTimeout(r, 950))]);
+    setFlying(false);
+    if (!result.ok) {
+      setSendError(result.error);
+      return;
+    }
+    setSentTo(firstName);
+    setValues(empty);
   }
 
   if (sentTo) {
@@ -140,6 +147,11 @@ export default function ContactForm() {
             aria-hidden="true"
             className="plane-fly pointer-events-none absolute top-4 left-6 z-20 h-7 w-7 text-accent"
           />
+        )}
+        {sendError && (
+          <p role="alert" className="mb-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {sendError}
+          </p>
         )}
         <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={flying}>
           <Send className={`h-5 w-5 transition-opacity ${flying ? "opacity-0" : ""}`} />{" "}

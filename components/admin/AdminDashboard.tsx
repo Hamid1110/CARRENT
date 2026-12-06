@@ -1,30 +1,41 @@
 "use client";
 
-// Client Component: the whole admin area runs on React state — the active tab,
-// login status, open modals — and edits the shared store with button clicks.
+// Client Component: the admin area needs React state for the active tab, open modals and
+// toasts. The data comes from the database through the Server Component page (app/admin/page.tsx),
+// and every change calls a Server Action that checks the ADMIN role again on the server.
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import {
   CalendarCheck,
   CarFront,
   LayoutDashboard,
-  LogOut,
+  Mail,
   Map as MapIcon,
   Pencil,
   Plus,
-  RotateCcw,
   Settings,
   Star,
-  TriangleAlert,
   Tag,
   Trash2,
+  Users,
   Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { BookingStatus, Car, Deal } from "@/lib/types";
+import type { Booking, BookingStatus, Car, Deal, Role, SiteSettings, TripRoute } from "@/lib/types";
 import { discountedRate, formatPKR } from "@/lib/pricing";
-import { useRentalStore } from "../providers/RentalStore";
+import type { ActionResult } from "@/lib/action-result";
+import { setBookingStatusAction } from "@/app/actions/bookings";
+import { deleteCarAction, saveCarAction } from "@/app/actions/cars";
+import {
+  deleteDealAction,
+  deleteMessageAction,
+  deleteRouteAction,
+  saveDealAction,
+  saveRouteAction,
+  saveSettingsAction,
+  setUserRoleAction,
+} from "@/app/actions/admin";
 import Badge from "../Badge";
 import BookingStatusBadge from "../BookingStatusBadge";
 import Button from "../Button";
@@ -34,11 +45,10 @@ import SearchBar from "../SearchBar";
 import SettingsPanel from "./SettingsPanel";
 import RoutesPanel from "./RoutesPanel";
 import StatCard from "../StatCard";
-import AdminLogin from "./AdminLogin";
 import CarFormModal from "./CarFormModal";
 import DealFormModal from "./DealFormModal";
 
-type Tab = "overview" | "cars" | "deals" | "routes" | "bookings" | "settings";
+type Tab = "overview" | "cars" | "deals" | "routes" | "bookings" | "users" | "messages" | "settings";
 
 const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -46,19 +56,49 @@ const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "deals", label: "Promo codes", icon: Tag },
   { id: "routes", label: "Road trips", icon: MapIcon },
   { id: "bookings", label: "Bookings", icon: CalendarCheck },
+  { id: "users", label: "Users", icon: Users },
+  { id: "messages", label: "Messages", icon: Mail },
   { id: "settings", label: "Site settings", icon: Settings },
 ];
+
+const ROLES: Role[] = ["USER", "OWNER", "ADMIN"];
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  createdAt: string;
+  bookings: number;
+}
+
+export interface AdminMessage {
+  id: string;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  createdAt: string;
+}
+
+interface AdminDashboardProps {
+  cars: Car[];
+  deals: Deal[];
+  bookings: Booking[];
+  routes: TripRoute[];
+  settings: SiteSettings;
+  users: AdminUser[];
+  messages: AdminMessage[];
+  currentUserId: string;
+}
 
 const STATUSES: BookingStatus[] = ["Pending", "Confirmed", "Completed", "Cancelled"];
 
 /** Modal state: closed, or open for a new item (null) or an existing one. */
 type ModalState<T> = { open: false } | { open: true; item: T | null };
 
-export default function AdminDashboard() {
-  const store = useRentalStore();
-  const { cars, deals, bookings } = store;
-
-  const [loggedIn, setLoggedIn] = useState(false);
+export default function AdminDashboard({ cars, deals, bookings, routes, settings, users, messages, currentUserId }: AdminDashboardProps) {
+  const [, startTransition] = useTransition();
   const [tab, setTab] = useState<Tab>("overview");
   const [carModal, setCarModal] = useState<ModalState<Car>>({ open: false });
   const [dealModal, setDealModal] = useState<ModalState<Deal>>({ open: false });
@@ -70,7 +110,21 @@ export default function AdminDashboard() {
     setTimeout(() => setToast(""), 2500);
   }
 
-  if (!loggedIn) return <AdminLogin onLogin={() => setLoggedIn(true)} />;
+  /** Runs a Server Action in the background and shows a toast with the result. */
+  function run(action: () => Promise<ActionResult<unknown>>, success: string) {
+    startTransition(async () => {
+      const result = await action();
+      notify(result.ok ? success : result.error);
+    });
+  }
+
+  /** For the forms: returns the error text (shown in the form), or null when saved. */
+  async function save(action: Promise<ActionResult<unknown>>, success: string): Promise<string | null> {
+    const result = await action;
+    if (!result.ok) return result.error;
+    notify(success);
+    return null;
+  }
 
   const activeBookings = bookings.filter((b) => b.status !== "Cancelled");
   const revenue = activeBookings.reduce((sum, b) => sum + b.total, 0);
@@ -80,15 +134,13 @@ export default function AdminDashboard() {
 
   function handleDeleteCar(car: Car) {
     if (window.confirm(`Delete ${car.name}? This cannot be undone.`)) {
-      store.deleteCar(car.id);
-      notify(`${car.name} deleted`);
+      run(() => deleteCarAction(car.id), `${car.name} deleted`);
     }
   }
 
   function handleDeleteDeal(deal: Deal) {
     if (window.confirm(`Delete the "${deal.title}" deal?`)) {
-      store.deleteDeal(deal.id);
-      notify("Deal deleted");
+      run(() => deleteDealAction(deal.id), "Deal deleted");
     }
   }
 
@@ -116,37 +168,15 @@ export default function AdminDashboard() {
             </button>
           ))}
         </nav>
-        <div className="mt-3 flex gap-1 border-t border-white/10 pt-3 lg:flex-col">
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm("Reset all cars, deals and bookings to the original demo data?")) {
-                store.resetDemoData();
-                notify("Demo data restored");
-              }
-            }}
-            className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-white/55 hover:bg-white/5 hover:text-white"
-          >
-            <RotateCcw className="h-4 w-4" /> Reset demo data
-          </button>
-          <button
-            type="button"
-            onClick={() => setLoggedIn(false)}
-            className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-white/55 hover:bg-white/5 hover:text-white"
-          >
-            <LogOut className="h-4 w-4" /> Sign out
-          </button>
-        </div>
+        <Link
+          href="/dashboard"
+          className="mt-3 flex items-center gap-2.5 rounded-xl border-t border-white/10 px-3 py-2.5 text-sm text-white/55 hover:bg-white/5 hover:text-white"
+        >
+          <LayoutDashboard className="h-4 w-4" /> My dashboard
+        </Link>
       </aside>
 
       <div className="min-w-0">
-        {store.storageFull && (
-          <p role="alert" className="mb-4 flex items-start gap-2 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
-            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-            Browser storage is full, so the latest changes will be lost when you close the tab. Remove some uploaded photos.
-          </p>
-        )}
-
         {/* ---------- Overview ---------- */}
         {tab === "overview" && (
           <div className="space-y-6">
@@ -250,10 +280,12 @@ export default function AdminDashboard() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          store.saveCar({ ...car, featured: !car.featured });
-                          notify(car.featured ? `${car.name} removed from home page` : `${car.name} added to home page`);
-                        }}
+                        onClick={() =>
+                          run(
+                            () => saveCarAction(car.id, { featured: !car.featured }),
+                            car.featured ? `${car.name} removed from home page` : `${car.name} added to home page`,
+                          )
+                        }
                         aria-pressed={car.featured}
                         aria-label={`Feature ${car.name} on home page`}
                         title="Show on home page"
@@ -266,7 +298,7 @@ export default function AdminDashboard() {
                         role="switch"
                         aria-checked={car.available}
                         aria-label={`${car.name} available`}
-                        onClick={() => store.saveCar({ ...car, available: !car.available })}
+                        onClick={() => run(() => saveCarAction(car.id, { available: !car.available }), `${car.name} marked ${car.available ? "booked out" : "available"}`)}
                         className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${car.available ? "bg-emerald-500" : "bg-ink/20"}`}
                       >
                         <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${car.available ? "left-6" : "left-1"}`} />
@@ -322,7 +354,7 @@ export default function AdminDashboard() {
                       {deal.appliesTo === "All" ? "All cars" : deal.appliesTo} · min {deal.minDays}d · until {deal.validUntil}
                     </p>
                     <div className="mt-3 flex items-center gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => store.saveDeal({ ...deal, active: !deal.active })}>
+                      <Button size="sm" variant="secondary" onClick={() => run(() => saveDealAction(deal.id, { active: !deal.active }), deal.active ? "Deal hidden" : "Deal shown")}>
                         {deal.active ? "Hide" : "Show"}
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => setDealModal({ open: true, item: deal })}>
@@ -371,7 +403,11 @@ export default function AdminDashboard() {
                   <tbody>
                     {bookings.map((b) => (
                       <tr key={b.id} className="border-b border-ink/8">
-                        <td className="px-3 py-3 font-mono text-xs">{b.id}</td>
+                        <td className="px-3 py-3 font-mono text-xs">
+                          <Link href={`/dashboard/bookings/${b.id}`} className="hover:text-brand-700 hover:underline">
+                            {b.ref}
+                          </Link>
+                        </td>
                         <td className="px-3 py-3">
                           <span className="block font-semibold">{b.customerName}</span>
                           <span className="text-xs text-ink/55">{b.phone}</span>
@@ -386,11 +422,11 @@ export default function AdminDashboard() {
                         <td className="px-3 py-3 text-right font-semibold">{formatPKR(b.total)}</td>
                         <td className="px-3 py-3">
                           <select
-                            aria-label={`Status for ${b.id}`}
+                            aria-label={`Status for ${b.ref}`}
                             value={b.status}
                             onChange={(e) => {
-                              store.setBookingStatus(b.id, e.target.value as BookingStatus);
-                              notify(`Booking ${b.id} marked ${e.target.value}`);
+                              const status = e.target.value as BookingStatus;
+                              run(() => setBookingStatusAction(b.id, status), `Booking ${b.ref} marked ${status}`);
                             }}
                             className="h-9 rounded-lg border border-ink/15 bg-white px-2 text-sm"
                           >
@@ -407,18 +443,95 @@ export default function AdminDashboard() {
             )}
           </div>
         )}
+        {/* ---------- Users ---------- */}
+        {tab === "users" && (
+          <div className="rounded-3xl border border-ink/10 bg-white p-4 sm:p-5">
+            <h2 className="mb-1 font-display text-lg font-extrabold">Users</h2>
+            <p className="mb-5 text-sm text-ink/60">Change a role to give someone owner or admin access. Passwords are never shown — they are stored as bcrypt hashes.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="bg-cloud text-xs text-ink/60 uppercase">
+                  <tr>
+                    <th className="rounded-l-xl px-3 py-2.5">Name</th>
+                    <th className="px-3 py-2.5">Email</th>
+                    <th className="px-3 py-2.5">Joined</th>
+                    <th className="px-3 py-2.5 text-right">Bookings</th>
+                    <th className="rounded-r-xl px-3 py-2.5">Role</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id} className="border-b border-ink/8">
+                      <td className="px-3 py-3 font-semibold">{u.name}</td>
+                      <td className="px-3 py-3">{u.email}</td>
+                      <td className="px-3 py-3 text-xs">{u.createdAt.slice(0, 10)}</td>
+                      <td className="px-3 py-3 text-right">{u.bookings}</td>
+                      <td className="px-3 py-3">
+                        <select
+                          aria-label={`Role for ${u.email}`}
+                          value={u.role}
+                          disabled={u.id === currentUserId}
+                          onChange={(e) => {
+                            const role = e.target.value as Role;
+                            run(() => setUserRoleAction(u.id, role), `${u.name} is now ${role}`);
+                          }}
+                          className="h-9 rounded-lg border border-ink/15 bg-white px-2 text-sm disabled:opacity-60"
+                        >
+                          {ROLES.map((r) => (
+                            <option key={r}>{r}</option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ---------- Messages ---------- */}
+        {tab === "messages" && (
+          <div className="rounded-3xl border border-ink/10 bg-white p-4 sm:p-5">
+            <h2 className="mb-5 font-display text-lg font-extrabold">Contact form messages</h2>
+            {messages.length === 0 ? (
+              <EmptyState icon={Mail} title="No messages" message="Messages sent from the Contact page appear here." />
+            ) : (
+              <ul className="space-y-3">
+                {messages.map((m) => (
+                  <li key={m.id} className="rounded-2xl border border-ink/8 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">{m.subject}</p>
+                        <p className="text-sm text-ink/55">
+                          {m.name} · <a href={`mailto:${m.email}`} className="hover:underline">{m.email}</a> · {m.createdAt.slice(0, 10)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => window.confirm("Delete this message?") && run(() => deleteMessageAction(m.id), "Message deleted")}
+                        aria-label={`Delete message from ${m.name}`}
+                        className="grid h-9 w-9 place-items-center rounded-xl text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <p className="mt-2 text-sm whitespace-pre-line text-ink/70">{m.message}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* ---------- Road trips ---------- */}
         {tab === "routes" && (
           <RoutesPanel
-            routes={store.routes}
-            onSave={(route) => {
-              store.saveRoute(route);
-              notify(`${route.from} → ${route.to} saved`);
-            }}
+            routes={routes}
+            onSave={(route) => save(saveRouteAction(route.id || null, route), `${route.from} → ${route.to} saved`)}
             onDelete={(route) => {
               if (window.confirm(`Delete the ${route.from} → ${route.to} trip?`)) {
-                store.deleteRoute(route.id);
-                notify("Route deleted");
+                run(() => deleteRouteAction(route.id), "Route deleted");
               }
             }}
           />
@@ -427,11 +540,8 @@ export default function AdminDashboard() {
         {/* ---------- Site settings ---------- */}
         {tab === "settings" && (
           <SettingsPanel
-            settings={store.settings}
-            onSave={(settings) => {
-              store.saveSettings(settings);
-              notify("Site settings saved");
-            }}
+            settings={settings}
+            onSave={(next) => save(saveSettingsAction(next), "Site settings saved")}
           />
         )}
       </div>
@@ -441,10 +551,10 @@ export default function AdminDashboard() {
           open
           car={carModal.item}
           onClose={() => setCarModal({ open: false })}
-          onSave={(car) => {
-            store.saveCar(car);
-            setCarModal({ open: false });
-            notify(carModal.item ? `${car.name} updated` : `${car.name} added to the fleet`);
+          onSave={async (car) => {
+            const problem = await save(saveCarAction(carModal.item?.id ?? null, car), carModal.item ? `${car.name} updated` : `${car.name} added to the fleet`);
+            if (!problem) setCarModal({ open: false });
+            return problem;
           }}
         />
       )}
@@ -454,10 +564,10 @@ export default function AdminDashboard() {
           deal={dealModal.item}
           existingCodes={deals.map((d) => d.code)}
           onClose={() => setDealModal({ open: false })}
-          onSave={(deal) => {
-            store.saveDeal(deal);
-            setDealModal({ open: false });
-            notify(dealModal.item ? "Deal updated" : "Deal created");
+          onSave={async (deal) => {
+            const problem = await save(saveDealAction(dealModal.item?.id ?? null, deal), dealModal.item ? "Deal updated" : "Deal created");
+            if (!problem) setDealModal({ open: false });
+            return problem;
           }}
         />
       )}

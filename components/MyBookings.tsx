@@ -1,11 +1,13 @@
 "use client";
 
-// Client Component: shows bookings made in this browser (React state) and lets
-// the customer cancel a pending booking with a button click.
+// Client Component: the bookings come from the database (passed in by the Server
+// Component page). The Key modal and the Cancel button need state and click handlers;
+// cancelling calls the setBookingStatusAction Server Action.
 
 import Link from "next/link";
-import { CalendarDays, KeyRound, MapPin, ReceiptText } from "lucide-react";
-import { useRentalStore } from "./providers/RentalStore";
+import { useTransition } from "react";
+import { CalendarDays, Eye, KeyRound, MapPin, ReceiptText } from "lucide-react";
+import { setBookingStatusAction } from "@/app/actions/bookings";
 import { formatPKR } from "@/lib/pricing";
 import BookingStatusBadge from "./BookingStatusBadge";
 import BookingProgress from "./BookingProgress";
@@ -17,11 +19,21 @@ import CarImage from "./CarImage";
 import EmptyState from "./EmptyState";
 import Button from "./Button";
 
-export default function MyBookings() {
-  const { bookings, setBookingStatus, ready } = useRentalStore();
-  const [keyFor, setKeyFor] = useState<Booking | null>(null);
+interface MyBookingsProps {
+  bookings: Booking[];
+}
 
-  if (!ready) return <div className="h-48 animate-pulse rounded-3xl bg-cloud" />;
+export default function MyBookings({ bookings }: MyBookingsProps) {
+  const [keyFor, setKeyFor] = useState<Booking | null>(null);
+  const [cancelling, startCancel] = useTransition();
+
+  function cancel(b: Booking) {
+    if (!window.confirm(`Cancel booking ${b.ref} for the ${b.carName}?`)) return;
+    startCancel(async () => {
+      const result = await setBookingStatusAction(b.id, "Cancelled");
+      if (!result.ok) window.alert(result.error);
+    });
+  }
 
   if (bookings.length === 0) {
     return (
@@ -71,7 +83,7 @@ export default function MyBookings() {
                 </Link>
                 <BookingStatusBadge status={b.status} />
               </div>
-              <p className="mt-1 font-mono text-xs text-ink/50">Ref {b.id}</p>
+              <p className="mt-1 font-mono text-xs text-ink/50">Ref {b.ref}</p>
               <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink/70">
                 <span className="flex items-center gap-1.5">
                   <CalendarDays className="h-4 w-4 text-brand-600" /> {b.pickupDate} → {b.returnDate} ({b.days}d)
@@ -88,13 +100,16 @@ export default function MyBookings() {
             <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end">
               <p className="font-display text-xl font-extrabold">{formatPKR(b.total)}</p>
               <div className="flex gap-2">
+                <Button size="sm" variant="secondary" href={`/dashboard/bookings/${b.id}`} ariaLabel={`View booking ${b.ref}`}>
+                  <Eye className="h-4 w-4" />
+                </Button>
                 {b.status !== "Cancelled" && (
                   <Button size="sm" onClick={() => setKeyFor(b)}>
                     <KeyRound className="h-4 w-4" /> Key
                   </Button>
                 )}
                 {b.status === "Pending" && (
-                  <Button variant="secondary" size="sm" onClick={() => setBookingStatus(b.id, "Cancelled")}>
+                  <Button variant="secondary" size="sm" onClick={() => cancel(b)} disabled={cancelling}>
                     Cancel
                   </Button>
                 )}

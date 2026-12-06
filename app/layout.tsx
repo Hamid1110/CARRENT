@@ -6,6 +6,8 @@ import CursorGlow from "@/components/CursorGlow";
 import IntroSplash from "@/components/IntroSplash";
 import BackToTop from "@/components/BackToTop";
 import { RentalStoreProvider } from "@/components/providers/RentalStore";
+import { getSiteData, getUserData } from "@/lib/data";
+import { getCurrentUser } from "@/lib/session";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
@@ -23,7 +25,11 @@ export const metadata: Metadata = {
 /** Runs before the page paints: show the intro only once per browser session. */
 const introScript = `try{if(sessionStorage.getItem("safar-intro")){document.documentElement.classList.add("intro-seen")}else{sessionStorage.setItem("safar-intro","1")}}catch(e){}`;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Server Component: read the shared data and the logged-in user straight from the database.
+  const user = await getCurrentUser();
+  const [site, mine] = await Promise.all([getSiteData(), getUserData(user)]);
+
   return (
     <html
       lang="en"
@@ -34,7 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: introScript }} />
       </head>
       <body className="flex min-h-full flex-col font-sans">
-        <RentalStoreProvider>
+        <RentalStoreProvider data={{ ...site, ...mine, user }}>
           <a
             href="#main"
             className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:rounded-lg focus:bg-brand-500 focus:px-4 focus:py-2 focus:text-white"

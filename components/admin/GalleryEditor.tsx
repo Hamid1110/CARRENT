@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { ChangeEvent } from "react";
 import { ArrowDown, ArrowUp, Images, Trash2, Upload } from "lucide-react";
 import type { GalleryImage, GalleryLabel } from "@/lib/types";
-import { checkImageFile, resizeImage } from "@/lib/imageUpload";
+import { checkImageFile, uploadImage } from "@/lib/imageUpload";
 import CarImage from "../CarImage";
 
 interface GalleryEditorProps {
@@ -41,7 +41,7 @@ export default function GalleryEditor({ images, onChange }: GalleryEditorProps) 
         continue;
       }
       try {
-        added.push({ id: `g-${Date.now().toString(36)}-${i}`, label, src: await resizeImage(file, 1000) });
+        added.push({ id: `g-${Date.now().toString(36)}-${i}`, label, src: await uploadImage(file, 1000) });
       } catch (err) {
         setError((err as Error).message);
       }

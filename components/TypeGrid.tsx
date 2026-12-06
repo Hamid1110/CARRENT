@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { ArrowRight, CarFront, Gem, Mountain, Sparkles, Truck, Wallet, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { CAR_TYPES } from "@/data/cars";
+import { CAR_TYPES } from "@/lib/constants";
 import type { CarType } from "@/lib/types";
 import { discountedRate, formatPKR } from "@/lib/pricing";
 import { useRentalStore } from "./providers/RentalStore";

@@ -1,13 +1,14 @@
 "use client";
 
 // Client Component: a form with controlled inputs (useState), validation in
-// event handlers, a live price total, and a fake "submit" that saves the booking
-// to React state and shows a confirmation modal.
+// event handlers and a live price total. Submitting calls the createBookingAction
+// Server Action, which checks the session, validates again and works out the real
+// price on the server before saving the booking in MongoDB.
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { FormEvent } from "react";
 import { BadgeCheck, CalendarDays, ShieldCheck, UserRound } from "lucide-react";
-import { CITIES } from "@/data/cars";
+import { CITIES } from "@/lib/constants";
 import type { Booking, Car } from "@/lib/types";
 import {
   DRIVER_PER_DAY,
@@ -16,8 +17,8 @@ import {
   daysBetween,
   findPromo,
   formatPKR,
-  makeId,
 } from "@/lib/pricing";
+import { createBookingAction } from "@/app/actions/bookings";
 import { useRentalStore } from "./providers/RentalStore";
 import FormField, { inputClass } from "./FormField";
 import Button from "./Button";
@@ -54,14 +55,14 @@ function todayISO(): string {
 }
 
 export default function BookingForm({ car: serverCar }: BookingFormProps) {
-  const { getCar, deals, addBooking } = useRentalStore();
+  const { getCar, deals, user } = useRentalStore();
   // Use the store's copy so price/discount/availability changes made in the admin page apply.
   const car = getCar(serverCar.id) ?? serverCar;
 
   const [values, setValues] = useState<FormValues>({
-    name: "",
+    name: user?.name ?? "",
     phone: "",
-    email: "",
+    email: user?.email ?? "",
     city: car.city,
     pickupDate: "",
     returnDate: "",
@@ -72,6 +73,8 @@ export default function BookingForm({ car: serverCar }: BookingFormProps) {
   });
   const [errors, setErrors] = useState<FormErrors>({});
   const [confirmed, setConfirmed] = useState<Booking | null>(null);
+  const [serverError, setServerError] = useState("");
+  const [saving, startSaving] = useTransition();
 
   const days = daysBetween(values.pickupDate, values.returnDate);
   const promo = findPromo(values.promoCode, deals, car, days);
@@ -126,34 +129,52 @@ export default function BookingForm({ car: serverCar }: BookingFormProps) {
       return;
     }
 
-    const booking: Booking = {
-      id: makeId("SF-"),
-      carId: car.id,
-      carName: car.name,
-      carImage: car.image,
-      customerName: values.name.trim(),
-      phone: values.phone.trim(),
-      email: values.email.trim(),
-      city: values.city,
-      pickupDate: values.pickupDate,
-      returnDate: values.returnDate,
-      days,
-      withDriver: values.withDriver,
-      insurance: values.insurance,
-      promoCode: promo.deal ? promo.deal.code : "",
-      total: price.total,
-      status: "Pending",
-      createdAt: new Date().toISOString(),
-    };
-    addBooking(booking);
-    setConfirmed(booking);
-    setValues((v) => ({ ...v, pickupDate: "", returnDate: "", promoCode: "", agree: false }));
+    // Only the choices are sent. The server checks them again and calculates the total itself.
+    setServerError("");
+    startSaving(async () => {
+      const result = await createBookingAction({
+        carId: car.id,
+        customerName: values.name.trim(),
+        phone: values.phone.trim(),
+        email: values.email.trim(),
+        city: values.city,
+        pickupDate: values.pickupDate,
+        returnDate: values.returnDate,
+        withDriver: values.withDriver,
+        insurance: values.insurance,
+        promoCode: promo.deal ? promo.deal.code : "",
+      });
+      if (!result.ok) {
+        setServerError(result.error);
+        return;
+      }
+      setConfirmed(result.data);
+      setValues((v) => ({ ...v, pickupDate: "", returnDate: "", promoCode: "", agree: false }));
+    });
   }
 
   const invalid = (key: keyof FormValues) => ({
     "aria-invalid": Boolean(errors[key]),
     "aria-describedby": errors[key] ? `bf-${key}-error` : undefined,
   });
+
+  if (!user) {
+    return (
+      <div className="rounded-3xl border border-ink/10 bg-white p-6 shadow-sm">
+        <p className="font-display text-3xl font-extrabold tracking-tight">
+          {formatPKR(price.dailyRate)}
+          <span className="text-base font-medium text-ink/55"> /day</span>
+        </p>
+        <p className="mt-3 text-ink/65">Log in or create a free account to book this car. Your bookings are saved to your account.</p>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <Button href={`/login?callbackUrl=/cars/${car.id}`}>Log in to book</Button>
+          <Button href="/register" variant="secondary">
+            Create account
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (!car.available) {
     return (
@@ -395,8 +416,19 @@ export default function BookingForm({ car: serverCar }: BookingFormProps) {
           )}
         </div>
 
-        <Button type="submit" size="lg" className="mt-5 w-full">
-          Book now · <CountUp value={price.total} format={formatPKR} duration={600} />
+        {serverError && (
+          <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {serverError}
+          </p>
+        )}
+        <Button type="submit" size="lg" className="mt-5 w-full" disabled={saving}>
+          {saving ? (
+            "Booking…"
+          ) : (
+            <>
+              Book now · <CountUp value={price.total} format={formatPKR} duration={600} />
+            </>
+          )}
         </Button>
         <p className="mt-3 text-center text-xs text-ink/50">No payment now. Pay at pickup.</p>
       </form>
@@ -413,7 +445,7 @@ export default function BookingForm({ car: serverCar }: BookingFormProps) {
             <dl className="mt-5 space-y-2 rounded-2xl bg-mist p-4 text-left text-sm">
               <div className="flex justify-between">
                 <dt className="text-ink/60">Reference</dt>
-                <dd className="font-mono font-bold">{confirmed.id}</dd>
+                <dd className="font-mono font-bold">{confirmed.ref}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-ink/60">Dates</dt>
@@ -434,7 +466,7 @@ export default function BookingForm({ car: serverCar }: BookingFormProps) {
               <Button variant="secondary" onClick={() => setConfirmed(null)}>
                 Close
               </Button>
-              <Button href="/bookings">View my bookings</Button>
+              <Button href={`/dashboard/bookings/${confirmed.id}`}>View booking</Button>
             </div>
           </div>
         )}

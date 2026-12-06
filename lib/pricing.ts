@@ -33,6 +33,7 @@ export function findPromo(
   if (!trimmed) return {};
   const deal = deals.find((d) => d.code.toUpperCase() === trimmed);
   if (!deal || !deal.active) return { error: "This promo code is not valid." };
+  if (deal.validUntil < new Date().toISOString().slice(0, 10)) return { error: "This promo code has expired." };
   if (deal.appliesTo !== "All" && deal.appliesTo !== car.type)
     return { error: `This code only works on ${deal.appliesTo} cars.` };
   if (days > 0 && days < deal.minDays)
@@ -66,7 +67,7 @@ export function calculatePrice(
   };
 }
 
-/** Short unique-enough id for records created in the browser (bookings, cars, deals). */
+/** Short unique-enough id for items made in the browser (e.g. gallery photos before saving). */
 export function makeId(prefix: string): string {
   return `${prefix}${Date.now().toString(36).toUpperCase().slice(-6)}`;
 }

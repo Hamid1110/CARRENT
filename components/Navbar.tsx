@@ -1,15 +1,16 @@
 "use client";
 
 // Client Component: needs useState for the mobile menu toggle, usePathname to
-// highlight the active link, and the shared store to show the saved-cars count.
+// highlight the active link, and the shared store for the saved-cars count and the logged-in user.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Heart, Menu, Phone, X } from "lucide-react";
+import { Heart, LayoutDashboard, LogIn, Menu, Phone, X } from "lucide-react";
 import Logo from "./Logo";
 import AnnouncementBar from "./AnnouncementBar";
 import ScrollProgress from "./ScrollProgress";
+import LogoutButton from "./LogoutButton";
 import { useRentalStore } from "./providers/RentalStore";
 
 interface NavLink {
@@ -32,7 +33,8 @@ export default function Navbar() {
   const [hovered, setHovered] = useState<number | null>(null);
   const linkRefs = useRef<(HTMLAnchorElement | null)[]>([]);
   const pillRef = useRef<HTMLSpanElement>(null);
-  const { favourites, bookings, ready, settings } = useRentalStore();
+  const { favourites, bookings, settings, user } = useRentalStore();
+  const dashboardHref = user?.role === "ADMIN" ? "/admin" : user?.role === "OWNER" ? "/dashboard/owner" : "/dashboard";
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   const activeIndex = links.findIndex((l) => isActive(l.href));
@@ -88,24 +90,40 @@ export default function Navbar() {
         </nav>
 
         <div className="flex items-center gap-1.5 justify-self-end sm:gap-2">
+          {user ? (
+            <>
+              <Link
+                href={dashboardHref}
+                className="hidden h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-ink/5 md:inline-flex"
+                title={`Logged in as ${user.email}`}
+              >
+                <LayoutDashboard className="h-4 w-4" />
+                {user.role === "ADMIN" ? "Admin" : "Dashboard"}
+                {bookings.length > 0 && (
+                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-[0.7rem] text-white">
+                    {bookings.length}
+                  </span>
+                )}
+              </Link>
+              <LogoutButton className="hidden md:inline-flex" />
+            </>
+          ) : (
+            <>
+              <Link href="/login" className="hidden h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-ink/5 md:inline-flex">
+                <LogIn className="h-4 w-4" /> Log in
+              </Link>
+              <Link href="/register" className="cta-accent hidden h-11 items-center rounded-xl px-4 text-sm font-semibold md:inline-flex">
+                Sign up
+              </Link>
+            </>
+          )}
           <Link
-            href="/bookings"
-            className="hidden h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-ink/5 md:inline-flex"
-          >
-            My bookings
-            {ready && bookings.length > 0 && (
-              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-[0.7rem] text-white">
-                {bookings.length}
-              </span>
-            )}
-          </Link>
-          <Link
-            href="/saved"
+            href="/dashboard/saved"
             aria-label={`Saved cars (${favourites.length})`}
             className="relative inline-flex h-11 w-11 items-center justify-center rounded-xl border border-ink/15 bg-white text-ink hover:border-ink/35"
           >
             <Heart className="h-5 w-5" />
-            {ready && favourites.length > 0 && (
+            {favourites.length > 0 && (
               <span className="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[0.7rem] font-bold text-white">
                 {favourites.length}
               </span>
@@ -132,7 +150,12 @@ export default function Navbar() {
 
       {open && (
         <nav aria-label="Mobile" className="mx-4 mb-3 rounded-2xl border border-ink/10 bg-mist p-2 lg:hidden">
-          {[...links, { href: "/bookings", label: "My bookings" }, { href: "/admin", label: "Admin" }].map((link) => (
+          {[
+            ...links,
+            ...(user
+              ? [{ href: dashboardHref, label: user.role === "ADMIN" ? "Admin panel" : "My dashboard" }, { href: "/dashboard/bookings", label: "My bookings" }]
+              : [{ href: "/login", label: "Log in" }, { href: "/register", label: "Sign up" }]),
+          ].map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -144,6 +167,7 @@ export default function Navbar() {
               {link.label}
             </Link>
           ))}
+          {user && <LogoutButton className="w-full px-4" />}
         </nav>
       )}
     </header>

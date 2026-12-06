@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CalendarRange, Swords, Check, Fuel, Gauge, MapPin, Settings2, Star, Users } from "lucide-react";
-import type { Car } from "@/lib/types";
+import type { Car, Review } from "@/lib/types";
 import Badge from "./Badge";
 import BookingForm from "./BookingForm";
 import CarCard from "./CarCard";
@@ -9,15 +9,21 @@ import EngineStart from "./EngineStart";
 import FavouriteButton from "./FavouriteButton";
 import PageHero from "./PageHero";
 import PerformanceGauges from "./PerformanceGauges";
+import ReviewForm from "./ReviewForm";
 
 interface CarDetailViewProps {
   car: Car;
   /** A few cars of the same type, shown at the bottom. */
   similar: Car[];
+  reviews: Review[];
+  /** Logged in? Then the review form is shown; otherwise a link to log in. */
+  loggedIn: boolean;
+  /** The current user's own review, to pre-fill the form. */
+  myReview?: Review;
 }
 
 /** Full detail layout for one car: gallery, specs, description, features and booking form. */
-export default function CarDetailView({ car, similar }: CarDetailViewProps) {
+export default function CarDetailView({ car, similar, reviews, loggedIn, myReview }: CarDetailViewProps) {
   const specs = [
     { icon: Users, label: "Seats", value: `${car.seats} people` },
     { icon: Settings2, label: "Gearbox", value: car.transmission },
@@ -102,6 +108,44 @@ export default function CarDetailView({ car, similar }: CarDetailViewProps) {
               <li>✓ Free cancellation up to 24h before</li>
               <li>✓ Car cleaned and checked before pickup</li>
             </ul>
+          </div>
+
+          <div className="mt-10" id="reviews">
+            <h2 className="font-display text-2xl font-extrabold">
+              Reviews <span className="text-ink/45">({reviews.length})</span>
+            </h2>
+            {reviews.length === 0 ? (
+              <p className="mt-3 text-ink/60">No reviews yet. Be the first to share your trip.</p>
+            ) : (
+              <ul className="mt-4 space-y-3">
+                {reviews.map((r) => (
+                  <li key={r.id} className="rounded-2xl border border-ink/10 bg-white p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="font-semibold">{r.userName}</p>
+                      <p className="flex items-center gap-0.5" aria-label={`${r.rating} out of 5 stars`}>
+                        {Array.from({ length: 5 }, (_, i) => (
+                          <Star key={i} className={`h-4 w-4 ${i < r.rating ? "fill-amber-400 text-amber-400" : "text-ink/20"}`} />
+                        ))}
+                      </p>
+                    </div>
+                    <p className="mt-2 text-ink/70">{r.text}</p>
+                    <p className="mt-1 text-xs text-ink/45">{r.createdAt.slice(0, 10)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-5">
+              {loggedIn ? (
+                <ReviewForm carId={car.id} existing={myReview} />
+              ) : (
+                <p className="rounded-2xl bg-mist p-4 text-sm text-ink/70">
+                  <Link href={`/login?callbackUrl=/cars/${car.id}`} className="font-semibold text-brand-700 hover:underline">
+                    Log in
+                  </Link>{" "}
+                  to write a review.
+                </p>
+              )}
+            </div>
           </div>
         </div>
 

@@ -6,14 +6,15 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { RotateCcw, Save } from "lucide-react";
-import { defaultSettings } from "@/data/settings";
+import { defaultSettings } from "@/lib/constants";
 import type { SiteSettings } from "@/lib/types";
 import FormField, { inputClass } from "../FormField";
 import Button from "../Button";
 
 interface SettingsPanelProps {
   settings: SiteSettings;
-  onSave: (settings: SiteSettings) => void;
+  /** Saves the settings; resolves to an error message, or null when it worked. */
+  onSave: (settings: SiteSettings) => Promise<string | null>;
 }
 
 type SettingsErrors = Partial<Record<keyof SiteSettings, string>>;
@@ -27,7 +28,10 @@ export default function SettingsPanel({ settings, onSave }: SettingsPanelProps) 
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const e: SettingsErrors = {};
     if (!values.heroTitle.trim()) e.heroTitle = "Enter a headline.";
@@ -39,7 +43,11 @@ export default function SettingsPanel({ settings, onSave }: SettingsPanelProps) 
       e.announcementLink = "Use a page like /road-trips or a full https:// link.";
     setErrors(e);
     if (Object.keys(e).length > 0) return;
-    onSave(values);
+    setSaving(true);
+    setFormError("");
+    const problem = await onSave(values);
+    setSaving(false);
+    if (problem) setFormError(problem);
   }
 
   const field = (key: keyof SiteSettings) => ({
@@ -109,8 +117,13 @@ export default function SettingsPanel({ settings, onSave }: SettingsPanelProps) 
         <Button variant="secondary" onClick={() => setValues(defaultSettings)}>
           <RotateCcw className="h-4 w-4" /> Restore defaults
         </Button>
-        <Button type="submit">
-          <Save className="h-4 w-4" /> Save settings
+        {formError && (
+          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {formError}
+          </p>
+        )}
+        <Button type="submit" disabled={saving}>
+          <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save settings"}
         </Button>
       </div>
     </form>

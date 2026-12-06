@@ -5,7 +5,7 @@
 
 import { useMemo, useState } from "react";
 import { CarFront, SlidersHorizontal } from "lucide-react";
-import { CAR_TYPES, CITIES } from "@/data/cars";
+import { CAR_TYPES, CITIES } from "@/lib/constants";
 import type { CarType, Transmission } from "@/lib/types";
 import { discountedRate } from "@/lib/pricing";
 import { useRentalStore } from "./providers/RentalStore";
